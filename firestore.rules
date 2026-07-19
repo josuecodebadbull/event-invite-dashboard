@@ -1,0 +1,28 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(ownerId) {
+      return request.auth != null && request.auth.uid == ownerId;
+    }
+
+    match /events/{eventId} {
+      // Solo el organizador dueño del evento puede leer/editar/borrar.
+      allow read, update, delete: if isOwner(resource.data.ownerId);
+      // Al crear, el ownerId enviado debe ser el uid del usuario autenticado
+      // (evita que alguien cree eventos a nombre de otro organizador).
+      allow create: if isOwner(request.resource.data.ownerId);
+
+      match /guests/{guestId} {
+        allow read, update, delete: if isOwner(resource.data.ownerId);
+        allow create: if isOwner(request.resource.data.ownerId);
+      }
+    }
+
+    // Cualquier otra colección/documento queda bloqueado por defecto.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

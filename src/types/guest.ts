@@ -1,0 +1,24 @@
+export type RsvpStatus = 'pending' | 'confirmed' | 'declined';
+
+export interface GuestDoc {
+  id: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  groupName: string; // Familia/grupo al que pertenece (para el QR compartido)
+  passesAssigned: number; // Cuántos pases/acompañantes tiene asignados
+  passesUsed: number; // Se incrementa en el check-in del día del evento
+  rsvpStatus: RsvpStatus;
+  dietaryNotes?: string;
+  eventId: string;
+  ownerId: string; // uid del organizador dueño del evento
+}
+
+export interface GuestFormData {
+  fullName: string;
+  phone: string;
+  email?: string;
+  groupName: string;
+  passesAssigned: number;
+  dietaryNotes?: string;
+}

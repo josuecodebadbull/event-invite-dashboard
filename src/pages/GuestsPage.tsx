@@ -1,0 +1,368 @@
+import { useEffect, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import {
+  collection,
+  addDoc,
+  doc,
+  getDoc,
+  getDocs,
+  writeBatch,
+  serverTimestamp,
+} from 'firebase/firestore';
+import {
+  ArrowLeft,
+  Plus,
+  Upload,
+  Search,
+  Users,
+  Ticket,
+  AlertCircle,
+  Loader2,
+  UserPlus,
+} from 'lucide-react';
+import { db } from '../firebase';
+import { useAuth } from '../context/AuthContext';
+import GuestFormModal from '../components/GuestFormModal';
+import GuestImportModal from '../components/GuestImportModal';
+import type { GuestDoc, GuestFormData, RsvpStatus } from '../types/guest';
+
+const STATUS_LABEL: Record<RsvpStatus, string> = {
+  pending: 'Pendiente',
+  confirmed: 'Confirmado',
+  declined: 'Rechazado',
+};
+
+const STATUS_BADGE_CLASS: Record<RsvpStatus, string> = {
+  pending: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+  confirmed: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+  declined: 'bg-red-500/10 text-red-400 border-red-500/20',
+};
+
+const FIRESTORE_BATCH_LIMIT = 450; // margen bajo el límite real de 500 por batch
+
+export default function GuestsPage() {
+  const { eventId } = useParams<{ eventId: string }>();
+  const { user } = useAuth();
+
+  const [eventTitle, setEventTitle] = useState('');
+  const [guests, setGuests] = useState<GuestDoc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | RsvpStatus>('all');
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [addError, setAddError] = useState('');
+
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importError, setImportError] = useState('');
+
+  useEffect(() => {
+    if (!user || !eventId) return;
+
+    let cancelled = false;
+
+    async function fetchData(uid: string, id: string) {
+      setLoading(true);
+      setLoadError('');
+      try {
+        const eventSnap = await getDoc(doc(db, 'events', id));
+        if (!eventSnap.exists() || eventSnap.data()?.ownerId !== uid) {
+          if (!cancelled) setLoadError('No tienes acceso a este evento.');
+          return;
+        }
+        if (!cancelled) setEventTitle(eventSnap.data()?.title ?? 'Evento');
+
+        const guestsSnap = await getDocs(collection(db, 'events', id, 'guests'));
+        const data = guestsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as GuestDoc));
+        if (!cancelled) setGuests(data);
+      } catch (err) {
+        console.error('Error al cargar invitados:', err);
+        if (!cancelled) setLoadError('No se pudieron cargar los invitados. Intenta de nuevo.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    fetchData(user.uid, eventId);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, eventId]);
+
+  async function handleAddGuest(formData: GuestFormData) {
+    if (!user || !eventId) return;
+    setAddSubmitting(true);
+    setAddError('');
+    try {
+      const docRef = await addDoc(collection(db, 'events', eventId, 'guests'), {
+        ...formData,
+        passesUsed: 0,
+        rsvpStatus: 'pending',
+        eventId,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+
+      const newGuest: GuestDoc = {
+        id: docRef.id,
+        ...formData,
+        passesUsed: 0,
+        rsvpStatus: 'pending',
+        eventId,
+        ownerId: user.uid,
+      };
+      setGuests((prev) => [newGuest, ...prev]);
+      setIsAddModalOpen(false);
+    } catch (err) {
+      console.error('Error al agregar invitado:', err);
+      setAddError('No se pudo agregar el invitado. Intenta de nuevo.');
+    } finally {
+      setAddSubmitting(false);
+    }
+  }
+
+  async function handleImportGuests(guestsData: GuestFormData[]) {
+    if (!user || !eventId) return;
+    setImportSubmitting(true);
+    setImportError('');
+    try {
+      const newGuests: GuestDoc[] = [];
+
+      for (let i = 0; i < guestsData.length; i += FIRESTORE_BATCH_LIMIT) {
+        const chunk = guestsData.slice(i, i + FIRESTORE_BATCH_LIMIT);
+        const batch = writeBatch(db);
+        const refs = chunk.map(() => doc(collection(db, 'events', eventId, 'guests')));
+
+        chunk.forEach((g, idx) => {
+          batch.set(refs[idx], {
+            ...g,
+            passesUsed: 0,
+            rsvpStatus: 'pending',
+            eventId,
+            ownerId: user.uid,
+            createdAt: serverTimestamp(),
+          });
+        });
+
+        await batch.commit();
+
+        chunk.forEach((g, idx) => {
+          newGuests.push({
+            id: refs[idx].id,
+            ...g,
+            passesUsed: 0,
+            rsvpStatus: 'pending',
+            eventId,
+            ownerId: user.uid,
+          });
+        });
+      }
+
+      setGuests((prev) => [...newGuests, ...prev]);
+      setIsImportModalOpen(false);
+    } catch (err) {
+      console.error('Error al importar invitados:', err);
+      setImportError('No se pudo completar la importación. Intenta de nuevo.');
+    } finally {
+      setImportSubmitting(false);
+    }
+  }
+
+  const filteredGuests = guests.filter((g) => {
+    const matchesStatus = statusFilter === 'all' || g.rsvpStatus === statusFilter;
+    const term = searchTerm.trim().toLowerCase();
+    const matchesSearch =
+      term === '' ||
+      g.fullName.toLowerCase().includes(term) ||
+      g.groupName.toLowerCase().includes(term) ||
+      g.phone.includes(term);
+    return matchesStatus && matchesSearch;
+  });
+
+  const totalPasses = guests.reduce((sum, g) => sum + (g.passesAssigned || 0), 0);
+  const confirmedCount = guests.filter((g) => g.rsvpStatus === 'confirmed').length;
+
+  return (
+    <div>
+      <Link to="/" className="inline-flex items-center gap-2 text-sm text-zinc-500 hover:text-zinc-300 mb-4 transition-colors">
+        <ArrowLeft size={16} />
+        Volver a mis eventos
+      </Link>
+
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Invitados'}</h1>
+          <p className="text-zinc-500 text-sm">Gestión de invitados</p>
+        </div>
+        <div className="flex gap-3">
+          <button
+            onClick={() => {
+              setImportError('');
+              setIsImportModalOpen(true);
+            }}
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+          >
+            <Upload size={18} />
+            Importar CSV
+          </button>
+          <button
+            onClick={() => {
+              setAddError('');
+              setIsAddModalOpen(true);
+            }}
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
+          >
+            <Plus size={18} />
+            Agregar invitado
+          </button>
+        </div>
+      </div>
+
+      {!loading && guests.length > 0 && (
+        <div className="grid grid-cols-3 gap-4 mb-6">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+            <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+              <Users size={14} />
+              Invitados
+            </div>
+            <p className="text-xl font-semibold text-zinc-50">{guests.length}</p>
+          </div>
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+            <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+              <Ticket size={14} />
+              Pases totales
+            </div>
+            <p className="text-xl font-semibold text-zinc-50">{totalPasses}</p>
+          </div>
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+            <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+              <UserPlus size={14} />
+              Confirmados
+            </div>
+            <p className="text-xl font-semibold text-zinc-50">{confirmedCount}</p>
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="mb-6 flex items-center gap-2 p-3 bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg text-sm">
+          <AlertCircle size={18} />
+          {loadError}
+        </div>
+      )}
+
+      {!loading && guests.length > 0 && (
+        <div className="flex flex-wrap gap-3 mb-4">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar por nombre, grupo o teléfono..."
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-9 pr-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-colors"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | RsvpStatus)}
+            className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-colors"
+          >
+            <option value="all">Todos los estados</option>
+            <option value="pending">Pendiente</option>
+            <option value="confirmed">Confirmado</option>
+            <option value="declined">Rechazado</option>
+          </select>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-24 text-zinc-500">
+          <Loader2 className="animate-spin mr-2" size={20} />
+          Cargando invitados...
+        </div>
+      ) : guests.length === 0 ? (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-12 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-500/10 border border-indigo-500/20">
+            <Users size={22} className="text-indigo-400" />
+          </div>
+          <p className="text-zinc-300 font-medium mb-1">Aún no tienes invitados registrados.</p>
+          <p className="text-zinc-500 text-sm mb-6">
+            Agrégalos uno por uno o importa tu lista completa desde un CSV.
+          </p>
+          <div className="flex justify-center gap-3">
+            <button
+              onClick={() => setIsImportModalOpen(true)}
+              className="inline-flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Upload size={18} />
+              Importar CSV
+            </button>
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Plus size={18} />
+              Agregar invitado
+            </button>
+          </div>
+        </div>
+      ) : filteredGuests.length === 0 ? (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-12 text-center text-zinc-500">
+          No hay invitados que coincidan con tu búsqueda.
+        </div>
+      ) : (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-zinc-800/60 text-zinc-400">
+              <tr>
+                <th className="text-left px-4 py-3 font-medium">Nombre</th>
+                <th className="text-left px-4 py-3 font-medium">Teléfono</th>
+                <th className="text-left px-4 py-3 font-medium">Grupo</th>
+                <th className="text-left px-4 py-3 font-medium">Pases</th>
+                <th className="text-left px-4 py-3 font-medium">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredGuests.map((guest) => (
+                <tr key={guest.id} className="border-t border-zinc-800 text-zinc-300 hover:bg-zinc-800/30 transition-colors">
+                  <td className="px-4 py-3 text-zinc-100 font-medium">{guest.fullName}</td>
+                  <td className="px-4 py-3">{guest.phone}</td>
+                  <td className="px-4 py-3">{guest.groupName}</td>
+                  <td className="px-4 py-3">{guest.passesAssigned}</td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`text-xs font-medium px-2 py-1 rounded-full border ${STATUS_BADGE_CLASS[guest.rsvpStatus]}`}
+                    >
+                      {STATUS_LABEL[guest.rsvpStatus]}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <GuestFormModal
+        open={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onSubmit={handleAddGuest}
+        submitting={addSubmitting}
+        error={addError}
+      />
+
+      <GuestImportModal
+        open={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportGuests}
+        submitting={importSubmitting}
+        error={importError}
+      />
+    </div>
+  );
+}
