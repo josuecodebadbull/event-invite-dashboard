@@ -6,6 +6,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
+  where,
   writeBatch,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -19,11 +21,15 @@ import {
   AlertCircle,
   Loader2,
   UserPlus,
+  LayoutGrid,
+  Link2,
+  Check,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import GuestFormModal from '../components/GuestFormModal';
 import GuestImportModal from '../components/GuestImportModal';
+import { generateInviteCode, inviteUrl } from '../utils/inviteCode';
 import type { GuestDoc, GuestFormData, RsvpStatus } from '../types/guest';
 
 const STATUS_LABEL: Record<RsvpStatus, string> = {
@@ -60,6 +66,8 @@ export default function GuestsPage() {
   const [importSubmitting, setImportSubmitting] = useState(false);
   const [importError, setImportError] = useState('');
 
+  const [copiedGuestId, setCopiedGuestId] = useState('');
+
   useEffect(() => {
     if (!user || !eventId) return;
 
@@ -76,7 +84,11 @@ export default function GuestsPage() {
         }
         if (!cancelled) setEventTitle(eventSnap.data()?.title ?? 'Evento');
 
-        const guestsSnap = await getDocs(collection(db, 'events', id, 'guests'));
+        // Firestore requiere que las consultas de lista incluyan un filtro que
+        // coincida con la condición de las reglas (resource.data.ownerId); una
+        // consulta sin filtro se rechaza aunque todos los documentos sean del dueño.
+        const guestsQuery = query(collection(db, 'events', id, 'guests'), where('ownerId', '==', uid));
+        const guestsSnap = await getDocs(guestsQuery);
         const data = guestsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as GuestDoc));
         if (!cancelled) setGuests(data);
       } catch (err) {
@@ -98,12 +110,14 @@ export default function GuestsPage() {
     setAddSubmitting(true);
     setAddError('');
     try {
+      const inviteCode = generateInviteCode();
       const docRef = await addDoc(collection(db, 'events', eventId, 'guests'), {
         ...formData,
         passesUsed: 0,
         rsvpStatus: 'pending',
         eventId,
         ownerId: user.uid,
+        inviteCode,
         createdAt: serverTimestamp(),
       });
 
@@ -114,6 +128,7 @@ export default function GuestsPage() {
         rsvpStatus: 'pending',
         eventId,
         ownerId: user.uid,
+        inviteCode,
       };
       setGuests((prev) => [newGuest, ...prev]);
       setIsAddModalOpen(false);
@@ -136,6 +151,7 @@ export default function GuestsPage() {
         const chunk = guestsData.slice(i, i + FIRESTORE_BATCH_LIMIT);
         const batch = writeBatch(db);
         const refs = chunk.map(() => doc(collection(db, 'events', eventId, 'guests')));
+        const codes = chunk.map(() => generateInviteCode());
 
         chunk.forEach((g, idx) => {
           batch.set(refs[idx], {
@@ -144,6 +160,7 @@ export default function GuestsPage() {
             rsvpStatus: 'pending',
             eventId,
             ownerId: user.uid,
+            inviteCode: codes[idx],
             createdAt: serverTimestamp(),
           });
         });
@@ -158,6 +175,7 @@ export default function GuestsPage() {
             rsvpStatus: 'pending',
             eventId,
             ownerId: user.uid,
+            inviteCode: codes[idx],
           });
         });
       }
@@ -186,6 +204,17 @@ export default function GuestsPage() {
   const totalPasses = guests.reduce((sum, g) => sum + (g.passesAssigned || 0), 0);
   const confirmedCount = guests.filter((g) => g.rsvpStatus === 'confirmed').length;
 
+  async function handleCopyInvite(guest: GuestDoc) {
+    if (!eventId || !guest.inviteCode) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl(eventId, guest.inviteCode));
+      setCopiedGuestId(guest.id);
+      setTimeout(() => setCopiedGuestId(''), 2000);
+    } catch (err) {
+      console.error('Error al copiar el enlace:', err);
+    }
+  }
+
   return (
     <div>
       <Link to="/" className="inline-flex items-center gap-2 text-sm text-zinc-500 hover:text-zinc-300 mb-4 transition-colors">
@@ -199,6 +228,13 @@ export default function GuestsPage() {
           <p className="text-zinc-500 text-sm">Gestión de invitados</p>
         </div>
         <div className="flex gap-3">
+          <Link
+            to={`/events/${eventId}/tables`}
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+          >
+            <LayoutGrid size={18} />
+            Mesas
+          </Link>
           <button
             onClick={() => {
               setImportError('');
@@ -325,6 +361,7 @@ export default function GuestsPage() {
                 <th className="text-left px-4 py-3 font-medium">Grupo</th>
                 <th className="text-left px-4 py-3 font-medium">Pases</th>
                 <th className="text-left px-4 py-3 font-medium">Estado</th>
+                <th className="text-left px-4 py-3 font-medium">Invitación</th>
               </tr>
             </thead>
             <tbody>
@@ -340,6 +377,28 @@ export default function GuestsPage() {
                     >
                       {STATUS_LABEL[guest.rsvpStatus]}
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    {guest.inviteCode ? (
+                      <button
+                        onClick={() => handleCopyInvite(guest)}
+                        className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
+                      >
+                        {copiedGuestId === guest.id ? (
+                          <>
+                            <Check size={14} />
+                            Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Link2 size={14} />
+                            Copiar enlace
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-zinc-600">—</span>
+                    )}
                   </td>
                 </tr>
               ))}

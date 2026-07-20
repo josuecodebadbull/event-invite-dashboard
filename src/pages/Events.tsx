@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { collection, addDoc, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
-import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import EventFormModal from '../components/EventFormModal';
+import EventChatAssistant from '../components/EventChatAssistant';
 import type { EventDoc, EventType } from '../types/event';
 
 export default function Events() {
@@ -17,8 +18,10 @@ export default function Events() {
   const [loadError, setLoadError] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [chatCreationError, setChatCreationError] = useState('');
 
   useEffect(() => {
     if (!user) return;
@@ -51,30 +54,34 @@ export default function Events() {
     };
   }, [user]);
 
-  async function handleCreateEvent(formData: { title: string; date: string; type: EventType }) {
+  async function createEvent(formData: { title: string; date: string; type: EventType }) {
     if (!user) return;
+    const docRef = await addDoc(collection(db, 'events'), {
+      title: formData.title,
+      date: formData.date,
+      type: formData.type,
+      ownerId: user.uid,
+      status: 'draft',
+      createdAt: serverTimestamp(),
+    });
+
+    const newEvent: EventDoc = {
+      id: docRef.id,
+      title: formData.title,
+      date: formData.date,
+      type: formData.type,
+      ownerId: user.uid,
+      status: 'draft',
+    };
+
+    setEvents((prev) => [newEvent, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1)));
+  }
+
+  async function handleCreateEvent(formData: { title: string; date: string; type: EventType }) {
     setSubmitting(true);
     setFormError('');
     try {
-      const docRef = await addDoc(collection(db, 'events'), {
-        title: formData.title,
-        date: formData.date,
-        type: formData.type,
-        ownerId: user.uid,
-        status: 'draft',
-        createdAt: serverTimestamp(),
-      });
-
-      const newEvent: EventDoc = {
-        id: docRef.id,
-        title: formData.title,
-        date: formData.date,
-        type: formData.type,
-        ownerId: user.uid,
-        status: 'draft',
-      };
-
-      setEvents((prev) => [newEvent, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1)));
+      await createEvent(formData);
       setIsModalOpen(false);
     } catch (err) {
       console.error('Error al crear evento:', err);
@@ -84,20 +91,46 @@ export default function Events() {
     }
   }
 
+  async function handleChatConfirm(formData: { title: string; date: string; type: EventType }) {
+    setSubmitting(true);
+    setChatCreationError('');
+    try {
+      await createEvent(formData);
+      setIsChatOpen(false);
+    } catch (err) {
+      console.error('Error al crear evento desde el chat:', err);
+      setChatCreationError('No se pudo crear el evento. Intenta de nuevo.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div>
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold text-zinc-50">Mis Eventos</h1>
-        <button
-          onClick={() => {
-            setFormError('');
-            setIsModalOpen(true);
-          }}
-          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
-        >
-          <Plus size={18} />
-          Nuevo Evento
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              setChatCreationError('');
+              setIsChatOpen(true);
+            }}
+            className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
+          >
+            <Sparkles size={18} />
+            Crear con IA
+          </button>
+          <button
+            onClick={() => {
+              setFormError('');
+              setIsModalOpen(true);
+            }}
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
+          >
+            <Plus size={18} />
+            Nuevo Evento
+          </button>
+        </div>
       </div>
 
       {loadError && (
@@ -164,6 +197,14 @@ export default function Events() {
         onSubmit={handleCreateEvent}
         submitting={submitting}
         error={formError}
+      />
+
+      <EventChatAssistant
+        open={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        onConfirm={handleChatConfirm}
+        creating={submitting}
+        creationError={chatCreationError}
       />
     </div>
   );

@@ -7,16 +7,26 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == ownerId;
     }
 
+    // Super Admin: bypass total, gestionado vía custom claim (ver functions/src/index.ts).
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role == 'admin';
+    }
+
     match /events/{eventId} {
-      // Solo el organizador dueño del evento puede leer/editar/borrar.
-      allow read, update, delete: if isOwner(resource.data.ownerId);
+      // Solo el organizador dueño del evento (o un admin) puede leer/editar/borrar.
+      allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
       // Al crear, el ownerId enviado debe ser el uid del usuario autenticado
       // (evita que alguien cree eventos a nombre de otro organizador).
-      allow create: if isOwner(request.resource.data.ownerId);
+      allow create: if isOwner(request.resource.data.ownerId) || isAdmin();
 
       match /guests/{guestId} {
-        allow read, update, delete: if isOwner(resource.data.ownerId);
-        allow create: if isOwner(request.resource.data.ownerId);
+        allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
+        allow create: if isOwner(request.resource.data.ownerId) || isAdmin();
+      }
+
+      match /tables/{tableId} {
+        allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
+        allow create: if isOwner(request.resource.data.ownerId) || isAdmin();
       }
     }
 

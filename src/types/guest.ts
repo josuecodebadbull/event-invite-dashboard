@@ -12,6 +12,8 @@ export interface GuestDoc {
   dietaryNotes?: string;
   eventId: string;
   ownerId: string; // uid del organizador dueño del evento
+  tableId?: string; // Mesa asignada, si aplica
+  inviteCode: string; // Código único para acceder al micrositio sin cuenta
 }
 
 export interface GuestFormData {
