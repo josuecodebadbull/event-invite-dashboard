@@ -1,88 +1,86 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { collection, addDoc, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
+import { Link, useSearchParams } from 'react-router-dom';
+import { collection, query, where, getDocs } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle, Sparkles } from 'lucide-react';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import EventFormModal from '../components/EventFormModal';
-import EventChatAssistant from '../components/EventChatAssistant';
 import type { EventDoc, EventType } from '../types/event';
+
+const callCreatePaidEvent = httpsCallable<
+  { orderId: string; title: string; date: string; type: EventType },
+  { eventId: string }
+>(functions, 'createPaidEvent');
+
+async function fetchOwnedEvents(uid: string): Promise<EventDoc[]> {
+  // Query estricta: solo los eventos cuyo ownerId sea el del usuario logueado.
+  const eventsQuery = query(collection(db, 'events'), where('ownerId', '==', uid));
+  const snapshot = await getDocs(eventsQuery);
+  const data = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as EventDoc));
+  data.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return data;
+}
 
 export default function Events() {
   // El uid del usuario autenticado lo obtenemos del AuthContext, que ya
   // se suscribe a onAuthStateChanged una sola vez para toda la app.
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const orderId = searchParams.get('orderId') || '';
 
   const [events, setEvents] = useState<EventDoc[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [chatCreationError, setChatCreationError] = useState('');
 
   useEffect(() => {
     if (!user) return;
-
     let cancelled = false;
 
-    async function fetchEvents(uid: string) {
-      setLoadingEvents(true);
-      setLoadError('');
-      try {
-        // Query estricta: solo los eventos cuyo ownerId sea el del usuario logueado.
-        const eventsQuery = query(collection(db, 'events'), where('ownerId', '==', uid));
-        const snapshot = await getDocs(eventsQuery);
-        const data = snapshot.docs.map(
-          (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as EventDoc)
-        );
-        data.sort((a, b) => (a.date < b.date ? 1 : -1));
+    setLoadingEvents(true);
+    setLoadError('');
+    fetchOwnedEvents(user.uid)
+      .then((data) => {
         if (!cancelled) setEvents(data);
-      } catch (err) {
+      })
+      .catch((err) => {
         console.error('Error al cargar eventos:', err);
         if (!cancelled) setLoadError('No se pudieron cargar tus eventos. Intenta de nuevo.');
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setLoadingEvents(false);
-      }
-    }
+      });
 
-    fetchEvents(user.uid);
     return () => {
       cancelled = true;
     };
   }, [user]);
 
-  async function createEvent(formData: { title: string; date: string; type: EventType }) {
-    if (!user) return;
-    const docRef = await addDoc(collection(db, 'events'), {
-      title: formData.title,
-      date: formData.date,
-      type: formData.type,
-      ownerId: user.uid,
-      status: 'draft',
-      createdAt: serverTimestamp(),
-    });
-
-    const newEvent: EventDoc = {
-      id: docRef.id,
-      title: formData.title,
-      date: formData.date,
-      type: formData.type,
-      ownerId: user.uid,
-      status: 'draft',
-    };
-
-    setEvents((prev) => [newEvent, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1)));
-  }
+  // Si llegamos aquí desde el checkout con una orden ya pagada, abrimos el
+  // formulario rápido directamente en vez de mandar al organizador a buscar
+  // el botón "Nuevo Evento".
+  useEffect(() => {
+    if (orderId) setIsModalOpen(true);
+  }, [orderId]);
 
   async function handleCreateEvent(formData: { title: string; date: string; type: EventType }) {
+    if (!user || !orderId) return;
     setSubmitting(true);
     setFormError('');
     try {
-      await createEvent(formData);
+      await callCreatePaidEvent({ orderId, ...formData });
+      const data = await fetchOwnedEvents(user.uid);
+      setEvents(data);
       setIsModalOpen(false);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('orderId');
+        return next;
+      });
     } catch (err) {
       console.error('Error al crear evento:', err);
       setFormError('No se pudo crear el evento. Intenta de nuevo.');
@@ -91,45 +89,25 @@ export default function Events() {
     }
   }
 
-  async function handleChatConfirm(formData: { title: string; date: string; type: EventType }) {
-    setSubmitting(true);
-    setChatCreationError('');
-    try {
-      await createEvent(formData);
-      setIsChatOpen(false);
-    } catch (err) {
-      console.error('Error al crear evento desde el chat:', err);
-      setChatCreationError('No se pudo crear el evento. Intenta de nuevo.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <h1 className="text-2xl font-bold text-zinc-50">Mis Eventos</h1>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              setChatCreationError('');
-              setIsChatOpen(true);
-            }}
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/events/new?method=ai"
             className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
           >
             <Sparkles size={18} />
             Crear con IA
-          </button>
-          <button
-            onClick={() => {
-              setFormError('');
-              setIsModalOpen(true);
-            }}
+          </Link>
+          <Link
+            to="/events/new?method=form"
             className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
           >
             <Plus size={18} />
             Nuevo Evento
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -152,13 +130,13 @@ export default function Events() {
           </div>
           <p className="text-zinc-300 font-medium mb-1">Aún no tienes eventos creados.</p>
           <p className="text-zinc-500 text-sm mb-6">Crea tu primer evento para empezar a organizarlo.</p>
-          <button
-            onClick={() => setIsModalOpen(true)}
+          <Link
+            to="/events/new?method=form"
             className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium"
           >
             <Plus size={18} />
             Crear mi primer evento
-          </button>
+          </Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -197,14 +175,6 @@ export default function Events() {
         onSubmit={handleCreateEvent}
         submitting={submitting}
         error={formError}
-      />
-
-      <EventChatAssistant
-        open={isChatOpen}
-        onClose={() => setIsChatOpen(false)}
-        onConfirm={handleChatConfirm}
-        creating={submitting}
-        creationError={chatCreationError}
       />
     </div>
   );

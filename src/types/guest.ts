@@ -7,7 +7,7 @@ export interface GuestDoc {
   email?: string;
   groupName: string; // Familia/grupo al que pertenece (para el QR compartido)
   passesAssigned: number; // Cuántos pases/acompañantes tiene asignados
-  passesUsed: number; // Se incrementa en el check-in del día del evento
+  passesUsed: number; // Cuántos pases ya hicieron check-in (escáner de puerta)
   rsvpStatus: RsvpStatus;
   dietaryNotes?: string;
   eventId: string;

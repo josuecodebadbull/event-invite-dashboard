@@ -24,12 +24,22 @@ import {
   LayoutGrid,
   Link2,
   Check,
+  ScanLine,
+  UsersRound,
+  Sparkles,
+  Camera,
+  Wand2,
+  Pencil,
+  Lock,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import GuestFormModal from '../components/GuestFormModal';
 import GuestImportModal from '../components/GuestImportModal';
+import StaffModal from '../components/StaffModal';
+import AskAssistantModal from '../components/AskAssistantModal';
 import { generateInviteCode, inviteUrl } from '../utils/inviteCode';
+import { tierAtLeast, TIER_LABELS, type EventTier } from '../types/tier';
 import type { GuestDoc, GuestFormData, RsvpStatus } from '../types/guest';
 
 const STATUS_LABEL: Record<RsvpStatus, string> = {
@@ -46,11 +56,24 @@ const STATUS_BADGE_CLASS: Record<RsvpStatus, string> = {
 
 const FIRESTORE_BATCH_LIMIT = 450; // margen bajo el límite real de 500 por batch
 
+function LockedAction({ label, requiredLabel }: { label: string; requiredLabel: string }) {
+  return (
+    <span
+      title={`Disponible en el plan ${requiredLabel} o superior`}
+      className="flex items-center gap-2 border border-zinc-800 text-zinc-600 px-4 py-2 rounded-md font-medium cursor-not-allowed"
+    >
+      <Lock size={16} />
+      {label}
+    </span>
+  );
+}
+
 export default function GuestsPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const { user } = useAuth();
 
   const [eventTitle, setEventTitle] = useState('');
+  const [eventTier, setEventTier] = useState<EventTier | undefined>(undefined);
   const [guests, setGuests] = useState<GuestDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -67,6 +90,8 @@ export default function GuestsPage() {
   const [importError, setImportError] = useState('');
 
   const [copiedGuestId, setCopiedGuestId] = useState('');
+  const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+  const [isAskModalOpen, setIsAskModalOpen] = useState(false);
 
   useEffect(() => {
     if (!user || !eventId) return;
@@ -82,7 +107,10 @@ export default function GuestsPage() {
           if (!cancelled) setLoadError('No tienes acceso a este evento.');
           return;
         }
-        if (!cancelled) setEventTitle(eventSnap.data()?.title ?? 'Evento');
+        if (!cancelled) {
+          setEventTitle(eventSnap.data()?.title ?? 'Evento');
+          setEventTier(eventSnap.data()?.tier as EventTier | undefined);
+        }
 
         // Firestore requiere que las consultas de lista incluyan un filtro que
         // coincida con la condición de las reglas (resource.data.ownerId); una
@@ -222,19 +250,81 @@ export default function GuestsPage() {
         Volver a mis eventos
       </Link>
 
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Invitados'}</h1>
           <p className="text-zinc-500 text-sm">Gestión de invitados</p>
         </div>
-        <div className="flex gap-3">
-          <Link
-            to={`/events/${eventId}/tables`}
+        <div className="flex flex-wrap gap-3">
+          {tierAtLeast(eventTier, 'medio') ? (
+            <button
+              onClick={() => setIsAskModalOpen(true)}
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Sparkles size={18} />
+              Preguntar a la IA
+            </button>
+          ) : (
+            <LockedAction label="Preguntar a la IA" requiredLabel={TIER_LABELS.medio} />
+          )}
+          {tierAtLeast(eventTier, 'medio') ? (
+            <Link
+              to={`/events/${eventId}/edit`}
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Pencil size={18} />
+              Editar con IA
+            </Link>
+          ) : (
+            <LockedAction label="Editar con IA" requiredLabel={TIER_LABELS.medio} />
+          )}
+          <button
+            onClick={() => setIsStaffModalOpen(true)}
             className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
           >
-            <LayoutGrid size={18} />
-            Mesas
+            <UsersRound size={18} />
+            Personal
+          </button>
+          <Link
+            to={`/events/${eventId}/scan`}
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+          >
+            <ScanLine size={18} />
+            Escanear
           </Link>
+          {tierAtLeast(eventTier, 'medio') ? (
+            <Link
+              to={`/events/${eventId}/gallery`}
+              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Camera size={18} />
+              Galería
+            </Link>
+          ) : (
+            <LockedAction label="Galería" requiredLabel={TIER_LABELS.medio} />
+          )}
+          {tierAtLeast(eventTier, 'medio') ? (
+            <Link
+              to={`/events/${eventId}/tables`}
+              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <LayoutGrid size={18} />
+              Mesas
+            </Link>
+          ) : (
+            <LockedAction label="Mesas" requiredLabel={TIER_LABELS.medio} />
+          )}
+          {tierAtLeast(eventTier, 'premium') ? (
+            <Link
+              to={`/events/${eventId}/design`}
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 px-4 py-2 rounded-md transition-colors font-medium"
+            >
+              <Wand2 size={18} />
+              Diseño Premium (IA)
+            </Link>
+          ) : (
+            <LockedAction label="Diseño Premium (IA)" requiredLabel={TIER_LABELS.premium} />
+          )}
           <button
             onClick={() => {
               setImportError('');
@@ -259,22 +349,22 @@ export default function GuestsPage() {
       </div>
 
       {!loading && guests.length > 0 && (
-        <div className="grid grid-cols-3 gap-4 mb-6">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 sm:p-4">
             <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
               <Users size={14} />
               Invitados
             </div>
             <p className="text-xl font-semibold text-zinc-50">{guests.length}</p>
           </div>
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 sm:p-4">
             <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
               <Ticket size={14} />
               Pases totales
             </div>
             <p className="text-xl font-semibold text-zinc-50">{totalPasses}</p>
           </div>
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 sm:p-4">
             <div className="flex items-center gap-2 text-zinc-500 text-xs mb-1">
               <UserPlus size={14} />
               Confirmados
@@ -330,7 +420,7 @@ export default function GuestsPage() {
           <p className="text-zinc-500 text-sm mb-6">
             Agrégalos uno por uno o importa tu lista completa desde un CSV.
           </p>
-          <div className="flex justify-center gap-3">
+          <div className="flex flex-wrap justify-center gap-3">
             <button
               onClick={() => setIsImportModalOpen(true)}
               className="inline-flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
@@ -353,57 +443,67 @@ export default function GuestsPage() {
         </div>
       ) : (
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-zinc-800/60 text-zinc-400">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">Nombre</th>
-                <th className="text-left px-4 py-3 font-medium">Teléfono</th>
-                <th className="text-left px-4 py-3 font-medium">Grupo</th>
-                <th className="text-left px-4 py-3 font-medium">Pases</th>
-                <th className="text-left px-4 py-3 font-medium">Estado</th>
-                <th className="text-left px-4 py-3 font-medium">Invitación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredGuests.map((guest) => (
-                <tr key={guest.id} className="border-t border-zinc-800 text-zinc-300 hover:bg-zinc-800/30 transition-colors">
-                  <td className="px-4 py-3 text-zinc-100 font-medium">{guest.fullName}</td>
-                  <td className="px-4 py-3">{guest.phone}</td>
-                  <td className="px-4 py-3">{guest.groupName}</td>
-                  <td className="px-4 py-3">{guest.passesAssigned}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`text-xs font-medium px-2 py-1 rounded-full border ${STATUS_BADGE_CLASS[guest.rsvpStatus]}`}
-                    >
-                      {STATUS_LABEL[guest.rsvpStatus]}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {guest.inviteCode ? (
-                      <button
-                        onClick={() => handleCopyInvite(guest)}
-                        className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
-                      >
-                        {copiedGuestId === guest.id ? (
-                          <>
-                            <Check size={14} />
-                            Copiado
-                          </>
-                        ) : (
-                          <>
-                            <Link2 size={14} />
-                            Copiar enlace
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <span className="text-xs text-zinc-600">—</span>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[720px]">
+              <thead className="bg-zinc-800/60 text-zinc-400">
+                <tr>
+                  <th className="text-left px-4 py-3 font-medium">Nombre</th>
+                  <th className="text-left px-4 py-3 font-medium">Teléfono</th>
+                  <th className="text-left px-4 py-3 font-medium">Grupo</th>
+                  <th className="text-left px-4 py-3 font-medium">Pases</th>
+                  <th className="text-left px-4 py-3 font-medium">Estado</th>
+                  <th className="text-left px-4 py-3 font-medium">Invitación</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filteredGuests.map((guest) => (
+                  <tr key={guest.id} className="border-t border-zinc-800 text-zinc-300 hover:bg-zinc-800/30 transition-colors">
+                    <td className="px-4 py-3 text-zinc-100 font-medium">{guest.fullName}</td>
+                    <td className="px-4 py-3">{guest.phone}</td>
+                    <td className="px-4 py-3">{guest.groupName}</td>
+                    <td className="px-4 py-3">
+                      {guest.passesUsed > 0 ? (
+                        <span className={guest.passesUsed >= guest.passesAssigned ? 'text-emerald-400' : 'text-zinc-300'}>
+                          {guest.passesUsed}/{guest.passesAssigned}
+                        </span>
+                      ) : (
+                        guest.passesAssigned
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`text-xs font-medium px-2 py-1 rounded-full border ${STATUS_BADGE_CLASS[guest.rsvpStatus]}`}
+                      >
+                        {STATUS_LABEL[guest.rsvpStatus]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {guest.inviteCode ? (
+                        <button
+                          onClick={() => handleCopyInvite(guest)}
+                          className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
+                        >
+                          {copiedGuestId === guest.id ? (
+                            <>
+                              <Check size={14} />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Link2 size={14} />
+                              Copiar enlace
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="text-xs text-zinc-600">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -422,6 +522,13 @@ export default function GuestsPage() {
         submitting={importSubmitting}
         error={importError}
       />
+
+      {eventId && (
+        <>
+          <StaffModal open={isStaffModalOpen} onClose={() => setIsStaffModalOpen(false)} eventId={eventId} />
+          <AskAssistantModal open={isAskModalOpen} onClose={() => setIsAskModalOpen(false)} eventId={eventId} />
+        </>
+      )}
     </div>
   );
 }

@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Fotos de portada del micrositio: cualquiera puede verlas (las ve el
+    // invitado sin cuenta), pero solo el dueño autenticado puede subir a su
+    // propia carpeta, con límite de tamaño y restringido a imágenes.
+    match /event-covers/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Galería colaborativa: público, como un álbum compartido por enlace
+    // (ver firestore.rules para el razonamiento). Límite de tamaño y solo
+    // imágenes; el borrado real solo lo hace la limpieza automática a los 4
+    // meses (Admin SDK), nunca el cliente.
+    match /event-galleries/{eventId}/{fileName} {
+      allow read: if true;
+      allow create: if request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

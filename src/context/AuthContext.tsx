@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from '../firebase';
 
-export type UserRole = 'organizer' | 'admin';
+export type UserRole = 'organizer' | 'admin' | 'staff';
 
 interface AuthContextValue {
   user: User | null;

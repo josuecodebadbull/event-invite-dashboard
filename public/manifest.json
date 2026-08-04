@@ -1,0 +1,17 @@
+{
+  "name": "Event AI",
+  "short_name": "Event AI",
+  "description": "Plataforma para crear y gestionar invitaciones digitales de bodas, XV años y graduaciones.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

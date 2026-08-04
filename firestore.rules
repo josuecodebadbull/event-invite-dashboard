@@ -8,16 +8,31 @@ service cloud.firestore {
     }
 
     // Super Admin: bypass total, gestionado vía custom claim (ver functions/src/index.ts).
+    // Se usa .get(...) con default porque el claim "role" puede no existir
+    // todavía (recién registrado, antes de que el trigger termine) y acceder
+    // a una clave ausente con "." lanza error en vez de devolver false.
     function isAdmin() {
-      return request.auth != null && request.auth.token.role == 'admin';
+      return request.auth != null && request.auth.token.get('role', null) == 'admin';
+    }
+
+    // Personal de escaneo: nunca puede crear eventos, ni saltándose la UI.
+    function isStaffRole() {
+      return request.auth != null && request.auth.token.get('role', null) == 'staff';
     }
 
     match /events/{eventId} {
-      // Solo el organizador dueño del evento (o un admin) puede leer/editar/borrar.
-      allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
-      // Al crear, el ownerId enviado debe ser el uid del usuario autenticado
-      // (evita que alguien cree eventos a nombre de otro organizador).
-      allow create: if isOwner(request.resource.data.ownerId) || isAdmin();
+      // El dueño, un admin, o el personal invitado al escáner de este evento
+      // (comprobado en la subcolección staff) pueden leer el evento.
+      allow read: if isOwner(resource.data.ownerId) || isAdmin()
+        || exists(/databases/$(database)/documents/events/$(eventId)/staff/$(request.auth.uid));
+      allow update, delete: if isOwner(resource.data.ownerId) || isAdmin();
+      // Un evento nunca se crea directamente desde el cliente: primero hay
+      // que pagar un plan (ver createPaymentPreference/createPaidEvent en
+      // functions/src/index.ts), que valida la orden y crea el documento vía
+      // Admin SDK con el tier ya embebido. Así evitamos que alguien cree un
+      // evento gratis, o con un tier distinto al que pagó, escribiendo
+      // directo a Firestore.
+      allow create: if isAdmin();
 
       match /guests/{guestId} {
         allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
@@ -28,6 +43,45 @@ service cloud.firestore {
         allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();
         allow create: if isOwner(request.resource.data.ownerId) || isAdmin();
       }
+
+      // Personal invitado al escáner de este evento. Solo se crea/borra vía
+      // Cloud Function (inviteEventStaff / removeEventStaff, con Admin SDK),
+      // para mantener sincronizado users/{uid}.staffEventIds; el organizador
+      // sí puede leer la lista directamente.
+      match /staff/{staffUid} {
+        allow read: if isOwner(resource.data.ownerId) || isAdmin() || request.auth.uid == staffUid;
+        allow create, update, delete: if false;
+      }
+
+      // Galería colaborativa: es una experiencia compartida del evento (como
+      // un álbum con enlace), no información privada de un invitado — por
+      // eso no requiere sesión ni código individual, solo conocer el eventId
+      // (ya viene en el enlace de invitación). Nadie puede editar/borrar
+      // fotos desde el cliente; eso lo hace únicamente la limpieza
+      // automática a los 4 meses (Admin SDK).
+      match /photos/{photoId} {
+        allow read: if true;
+        allow create: if request.resource.data.keys().hasAll(['url', 'storagePath', 'createdAt'])
+          && request.resource.data.url is string
+          && request.resource.data.storagePath is string;
+        allow update, delete: if false;
+      }
+    }
+
+    // Referencia liviana por usuario: qué eventos ve como staff (para su
+    // propia pantalla de aterrizaje). Solo se escribe vía Cloud Function.
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Órdenes de pago (Mercado Pago). El dueño puede leer su propia orden
+    // para saber cuándo el webhook confirmó el pago (pantalla de regreso del
+    // checkout); solo las Cloud Functions (Admin SDK) pueden crearlas o
+    // actualizarlas.
+    match /orders/{orderId} {
+      allow read: if isOwner(resource.data.uid) || isAdmin();
+      allow write: if false;
     }
 
     // Cualquier otra colección/documento queda bloqueado por defecto.

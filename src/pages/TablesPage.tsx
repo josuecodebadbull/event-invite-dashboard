@@ -173,7 +173,7 @@ export default function TablesPage() {
         Volver a invitados
       </Link>
 
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Mesas'}</h1>
           <p className="text-zinc-500 text-sm">Asignación de mesas — arrastra a un invitado o usa el selector</p>
