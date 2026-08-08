@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle, Sparkles } from 'lucide-react';
+import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import EventFormModal from '../components/EventFormModal';
+import { TIER_BADGE_CLASS, TIER_LABELS } from '../types/tier';
 import type { EventDoc, EventType } from '../types/event';
 
 const callCreatePaidEvent = httpsCallable<
   { orderId: string; title: string; date: string; type: EventType },
-  { eventId: string }
+  { eventId: string; tier: EventDoc['tier'] }
 >(functions, 'createPaidEvent');
 
 async function fetchOwnedEvents(uid: string): Promise<EventDoc[]> {
@@ -26,6 +27,7 @@ export default function Events() {
   // El uid del usuario autenticado lo obtenemos del AuthContext, que ya
   // se suscribe a onAuthStateChanged una sola vez para toda la app.
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const orderId = searchParams.get('orderId') || '';
 
@@ -72,15 +74,21 @@ export default function Events() {
     setSubmitting(true);
     setFormError('');
     try {
-      await callCreatePaidEvent({ orderId, ...formData });
-      const data = await fetchOwnedEvents(user.uid);
-      setEvents(data);
+      const result = await callCreatePaidEvent({ orderId, ...formData });
       setIsModalOpen(false);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete('orderId');
         return next;
       });
+      // El plan Premium incluye el Diseñador con IA: llevamos ahí directo en
+      // vez de dejar al organizador en la lista de eventos.
+      if (result.data.tier === 'premium') {
+        navigate(`/events/${result.data.eventId}/design`);
+        return;
+      }
+      const data = await fetchOwnedEvents(user.uid);
+      setEvents(data);
     } catch (err) {
       console.error('Error al crear evento:', err);
       setFormError('No se pudo crear el evento. Intenta de nuevo.');
@@ -95,15 +103,8 @@ export default function Events() {
         <h1 className="text-2xl font-bold text-zinc-50">Mis Eventos</h1>
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            to="/events/new?method=ai"
-            className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
-          >
-            <Sparkles size={18} />
-            Crear con IA
-          </Link>
-          <Link
-            to="/events/new?method=form"
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
+            to="/events/new"
+            className="flex items-center gap-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white px-4 py-2 rounded-md transition font-semibold shadow-lg shadow-purple-950/50"
           >
             <Plus size={18} />
             Nuevo Evento
@@ -131,8 +132,8 @@ export default function Events() {
           <p className="text-zinc-300 font-medium mb-1">Aún no tienes eventos creados.</p>
           <p className="text-zinc-500 text-sm mb-6">Crea tu primer evento para empezar a organizarlo.</p>
           <Link
-            to="/events/new?method=form"
-            className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium"
+            to="/events/new"
+            className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white px-4 py-2 rounded-md transition font-semibold shadow-lg shadow-purple-950/50"
           >
             <Plus size={18} />
             Crear mi primer evento
@@ -156,6 +157,12 @@ export default function Events() {
                 <CalendarDays size={16} />
                 {formatDate(event.date)}
               </div>
+
+              <span
+                className={`self-start text-xs font-medium px-2 py-1 rounded-full border ${TIER_BADGE_CLASS[event.tier ?? 'basico']}`}
+              >
+                Plan {TIER_LABELS[event.tier ?? 'basico']}
+              </span>
 
               <Link
                 to={`/events/${event.id}/guests`}

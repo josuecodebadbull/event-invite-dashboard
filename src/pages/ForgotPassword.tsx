@@ -79,7 +79,7 @@ export default function ForgotPassword() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2.5 rounded-lg transition-colors font-medium shadow-sm shadow-indigo-950/50 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white px-4 py-2.5 rounded-lg transition font-semibold shadow-lg shadow-purple-950/50 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {loading ? 'Enviando...' : 'Enviar enlace de recuperación'}
         </button>

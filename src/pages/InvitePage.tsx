@@ -20,6 +20,7 @@ import { functions } from '../firebase';
 import { inviteUrl } from '../utils/inviteCode';
 import { mapsEmbedUrl, mapsSearchUrl } from '../utils/maps';
 import PremiumInviteCard from '../components/PremiumInviteCard';
+import { tierAtLeast, type EventTier } from '../types/tier';
 import type { EventType } from '../types/event';
 import type { PremiumDesign } from '../types/design';
 import type { RsvpStatus } from '../types/guest';
@@ -37,6 +38,7 @@ interface InviteData {
     welcomeMessage: string;
     coverImageUrl: string;
     premiumDesign: PremiumDesign | null;
+    tier: EventTier;
   };
   guest: {
     fullName: string;
@@ -148,15 +150,17 @@ export default function InvitePage() {
         {data.guest.passesAssigned === 1 ? 'pase' : 'pases'} asignados.
       </p>
 
-      <div className="text-center mb-6">
-        <Link
-          to={`/events/${eventId}/gallery`}
-          className="inline-flex items-center gap-1.5 text-sm text-indigo-400 hover:text-indigo-300 transition-colors"
-        >
-          <Camera size={15} />
-          Ver galería de fotos del evento
-        </Link>
-      </div>
+      {tierAtLeast(data.event.tier, 'medio') && (
+        <div className="text-center mb-6">
+          <Link
+            to={`/events/${eventId}/gallery`}
+            className="inline-flex items-center gap-1.5 text-sm text-indigo-400 hover:text-indigo-300 transition-colors"
+          >
+            <Camera size={15} />
+            Ver galería de fotos del evento
+          </Link>
+        </div>
+      )}
 
       {data.guest.rsvpStatus !== 'pending' && !editing ? (
         <ConfirmationSummary

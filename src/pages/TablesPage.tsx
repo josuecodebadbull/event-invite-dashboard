@@ -26,6 +26,7 @@ import {
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import TableFormModal from '../components/TableFormModal';
+import { tierAtLeast, TIER_LABELS } from '../types/tier';
 import type { GuestDoc } from '../types/guest';
 import type { TableDoc, TableFormData } from '../types/table';
 
@@ -38,6 +39,7 @@ export default function TablesPage() {
   const [guests, setGuests] = useState<GuestDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [tierBlocked, setTierBlocked] = useState(false);
 
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
   const [tableSubmitting, setTableSubmitting] = useState(false);
@@ -57,6 +59,10 @@ export default function TablesPage() {
         const eventSnap = await getDoc(doc(db, 'events', id));
         if (!eventSnap.exists() || eventSnap.data()?.ownerId !== uid) {
           if (!cancelled) setLoadError('No tienes acceso a este evento.');
+          return;
+        }
+        if (!tierAtLeast(eventSnap.data()?.tier, 'medio')) {
+          if (!cancelled) setTierBlocked(true);
           return;
         }
         if (!cancelled) setEventTitle(eventSnap.data()?.title ?? 'Evento');
@@ -162,6 +168,24 @@ export default function TablesPage() {
   }
 
   const unassignedGuests = guests.filter((g) => !g.tableId || !tables.some((t) => t.id === g.tableId));
+
+  if (tierBlocked) {
+    return (
+      <div>
+        <Link
+          to={`/events/${eventId}/guests`}
+          className="inline-flex items-center gap-2 text-sm text-zinc-500 hover:text-zinc-300 mb-4 transition-colors"
+        >
+          <ArrowLeft size={16} />
+          Volver a invitados
+        </Link>
+        <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-lg text-sm">
+          <AlertCircle size={18} />
+          Mesas está disponible en el plan {TIER_LABELS.medio} o superior.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

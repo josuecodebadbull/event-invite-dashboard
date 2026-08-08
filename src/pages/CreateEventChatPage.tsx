@@ -7,6 +7,7 @@ import { functions, storage } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import InvitationPreview, { type InvitationDraft } from '../components/InvitationPreview';
 import type { EventType } from '../types/event';
+import type { EventTier } from '../types/tier';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -55,7 +56,7 @@ const callCreatePaidEvent = httpsCallable<
     welcomeMessage?: string;
     coverImageUrl?: string;
   },
-  { eventId: string }
+  { eventId: string; tier: EventTier }
 >(functions, 'createPaidEvent');
 
 export default function CreateEventChatPage() {
@@ -66,7 +67,7 @@ export default function CreateEventChatPage() {
 
   useEffect(() => {
     if (!orderId) {
-      navigate('/events/new?method=ai', { replace: true });
+      navigate('/events/new', { replace: true });
     }
   }, [orderId, navigate]);
 
@@ -182,7 +183,7 @@ export default function CreateEventChatPage() {
     setCreating(true);
     setCreationError('');
     try {
-      await callCreatePaidEvent({
+      const result = await callCreatePaidEvent({
         orderId,
         title: invitation.title,
         date: invitation.date,
@@ -196,7 +197,11 @@ export default function CreateEventChatPage() {
         welcomeMessage: welcomeMessage.trim(),
         coverImageUrl,
       });
-      navigate('/');
+      // El plan Premium incluye el Diseñador con IA: llevamos ahí directo en
+      // vez de a "Mis Eventos", donde el organizador tendría que descubrir el
+      // botón por su cuenta.
+      const { eventId, tier } = result.data;
+      navigate(tier === 'premium' ? `/events/${eventId}/design` : '/');
     } catch (err) {
       console.error('Error al crear el evento:', err);
       setCreationError('No se pudo crear el evento. Intenta de nuevo.');

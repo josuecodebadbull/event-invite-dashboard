@@ -39,7 +39,7 @@ import GuestImportModal from '../components/GuestImportModal';
 import StaffModal from '../components/StaffModal';
 import AskAssistantModal from '../components/AskAssistantModal';
 import { generateInviteCode, inviteUrl } from '../utils/inviteCode';
-import { tierAtLeast, TIER_LABELS, type EventTier } from '../types/tier';
+import { tierAtLeast, TIER_BADGE_CLASS, TIER_LABELS, type EventTier } from '../types/tier';
 import type { GuestDoc, GuestFormData, RsvpStatus } from '../types/guest';
 
 const STATUS_LABEL: Record<RsvpStatus, string> = {
@@ -60,10 +60,10 @@ function LockedAction({ label, requiredLabel }: { label: string; requiredLabel: 
   return (
     <span
       title={`Disponible en el plan ${requiredLabel} o superior`}
-      className="flex items-center gap-2 border border-zinc-800 text-zinc-600 px-4 py-2 rounded-md font-medium cursor-not-allowed"
+      className="flex items-center gap-2 border border-zinc-800 text-zinc-600 px-3 sm:px-4 py-2 rounded-md font-medium cursor-not-allowed"
     >
       <Lock size={16} />
-      {label}
+      <span className="hidden sm:inline">{label}</span>
     </span>
   );
 }
@@ -252,17 +252,27 @@ export default function GuestsPage() {
 
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Invitados'}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Invitados'}</h1>
+            {eventTier && (
+              <span
+                className={`text-xs font-medium px-2 py-1 rounded-full border ${TIER_BADGE_CLASS[eventTier]}`}
+              >
+                Plan {TIER_LABELS[eventTier]}
+              </span>
+            )}
+          </div>
           <p className="text-zinc-500 text-sm">Gestión de invitados</p>
         </div>
         <div className="flex flex-wrap gap-3">
           {tierAtLeast(eventTier, 'medio') ? (
             <button
               onClick={() => setIsAskModalOpen(true)}
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
+              aria-label="Preguntar a la IA"
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
             >
               <Sparkles size={18} />
-              Preguntar a la IA
+              <span className="hidden sm:inline">Preguntar a la IA</span>
             </button>
           ) : (
             <LockedAction label="Preguntar a la IA" requiredLabel={TIER_LABELS.medio} />
@@ -270,35 +280,39 @@ export default function GuestsPage() {
           {tierAtLeast(eventTier, 'medio') ? (
             <Link
               to={`/events/${eventId}/edit`}
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-4 py-2 rounded-md transition-colors font-medium"
+              aria-label="Editar con IA"
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
             >
               <Pencil size={18} />
-              Editar con IA
+              <span className="hidden sm:inline">Editar con IA</span>
             </Link>
           ) : (
             <LockedAction label="Editar con IA" requiredLabel={TIER_LABELS.medio} />
           )}
           <button
             onClick={() => setIsStaffModalOpen(true)}
-            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            aria-label="Personal"
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
           >
             <UsersRound size={18} />
-            Personal
+            <span className="hidden sm:inline">Personal</span>
           </button>
           <Link
             to={`/events/${eventId}/scan`}
-            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            aria-label="Escanear"
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
           >
             <ScanLine size={18} />
-            Escanear
+            <span className="hidden sm:inline">Escanear</span>
           </Link>
           {tierAtLeast(eventTier, 'medio') ? (
             <Link
               to={`/events/${eventId}/gallery`}
-              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+              aria-label="Galería"
+              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
             >
               <Camera size={18} />
-              Galería
+              <span className="hidden sm:inline">Galería</span>
             </Link>
           ) : (
             <LockedAction label="Galería" requiredLabel={TIER_LABELS.medio} />
@@ -306,10 +320,11 @@ export default function GuestsPage() {
           {tierAtLeast(eventTier, 'medio') ? (
             <Link
               to={`/events/${eventId}/tables`}
-              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+              aria-label="Mesas"
+              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
             >
               <LayoutGrid size={18} />
-              Mesas
+              <span className="hidden sm:inline">Mesas</span>
             </Link>
           ) : (
             <LockedAction label="Mesas" requiredLabel={TIER_LABELS.medio} />
@@ -317,10 +332,11 @@ export default function GuestsPage() {
           {tierAtLeast(eventTier, 'premium') ? (
             <Link
               to={`/events/${eventId}/design`}
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 px-4 py-2 rounded-md transition-colors font-medium"
+              aria-label="Diseño Premium (IA)"
+              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
             >
               <Wand2 size={18} />
-              Diseño Premium (IA)
+              <span className="hidden sm:inline">Diseño Premium (IA)</span>
             </Link>
           ) : (
             <LockedAction label="Diseño Premium (IA)" requiredLabel={TIER_LABELS.premium} />
@@ -330,20 +346,22 @@ export default function GuestsPage() {
               setImportError('');
               setIsImportModalOpen(true);
             }}
-            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-4 py-2 rounded-md transition-colors font-medium"
+            aria-label="Importar CSV"
+            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
           >
             <Upload size={18} />
-            Importar CSV
+            <span className="hidden sm:inline">Importar CSV</span>
           </button>
           <button
             onClick={() => {
               setAddError('');
               setIsAddModalOpen(true);
             }}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
+            aria-label="Agregar invitado"
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-3 sm:px-4 py-2 rounded-md transition-colors font-medium shadow-sm shadow-indigo-950/50"
           >
             <Plus size={18} />
-            Agregar invitado
+            <span className="hidden sm:inline">Agregar invitado</span>
           </button>
         </div>
       </div>

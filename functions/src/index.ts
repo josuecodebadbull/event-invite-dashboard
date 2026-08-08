@@ -514,6 +514,7 @@ export const getInvite = onCall({ region: 'us-central1', cors: true }, async (re
       welcomeMessage: event.welcomeMessage ?? '',
       coverImageUrl: event.coverImageUrl ?? '',
       premiumDesign: event.premiumDesign ?? null,
+      tier: event.tier ?? 'basico',
     },
     guest: {
       fullName: guest.fullName,
@@ -601,6 +602,17 @@ export const inviteEventStaff = onCall({ region: 'us-central1', cors: true }, as
   }
   if (eventSnap.data()!.ownerId !== request.auth.uid) {
     throw new HttpsError('permission-denied', 'Solo el organizador puede invitar personal.');
+  }
+
+  const eventTier = (eventSnap.data()!.tier as EventTier | undefined) ?? 'basico';
+  if (eventTier === 'basico') {
+    const staffSnap = await db.collection(`events/${eventId}/staff`).count().get();
+    if (staffSnap.data().count >= 1) {
+      throw new HttpsError(
+        'failed-precondition',
+        `El plan ${TIER_LABELS.basico} permite solo 1 miembro de personal. Mejora tu plan para invitar a más.`
+      );
+    }
   }
 
   try {
@@ -1344,6 +1356,7 @@ export const createPaidEvent = onCall({ region: 'us-central1', cors: true }, asy
 
   const orderRef = db.doc(`orders/${orderId}`);
   const eventRef = db.collection('events').doc();
+  let orderTier: EventTier = 'basico';
 
   await db.runTransaction(async (tx) => {
     const orderSnap = await tx.get(orderRef);
@@ -1361,13 +1374,14 @@ export const createPaidEvent = onCall({ region: 'us-central1', cors: true }, asy
       throw new HttpsError('failed-precondition', 'Esta orden ya se usó para crear un evento.');
     }
 
+    orderTier = order.tier as EventTier;
     tx.set(eventRef, {
       title,
       date,
       type,
       ownerId: request.auth!.uid,
       status: 'draft',
-      tier: order.tier as EventTier,
+      tier: orderTier,
       time: time || undefined,
       venueName: venueName || undefined,
       address: address || undefined,
@@ -1380,5 +1394,5 @@ export const createPaidEvent = onCall({ region: 'us-central1', cors: true }, asy
     tx.update(orderRef, { consumedEventId: eventRef.id });
   });
 
-  return { eventId: eventRef.id };
+  return { eventId: eventRef.id, tier: orderTier };
 });

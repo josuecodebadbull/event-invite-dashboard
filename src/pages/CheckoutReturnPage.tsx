@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { Loader2, CheckCircle2, AlertCircle, Sparkles, FileEdit } from 'lucide-react';
 import { db } from '../firebase';
@@ -12,7 +12,6 @@ interface OrderSnapshot {
 
 export default function CheckoutReturnPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const orderId = searchParams.get('orderId') || '';
 
   const [order, setOrder] = useState<OrderSnapshot | null>(null);
@@ -41,22 +40,12 @@ export default function CheckoutReturnPage() {
     return () => unsubscribe();
   }, [orderId]);
 
-  useEffect(() => {
-    if (order?.status !== 'approved') return;
-    const method = sessionStorage.getItem('eventai_pending_method');
-    sessionStorage.removeItem('eventai_pending_method');
-    if (method === 'ai') {
-      navigate(`/events/create?orderId=${orderId}`, { replace: true });
-    } else if (method === 'form') {
-      navigate(`/?orderId=${orderId}`, { replace: true });
-    }
-    // Si no sabemos el método preferido, nos quedamos en esta pantalla y
-    // dejamos que el organizador elija abajo.
-  }, [order?.status, orderId, navigate]);
-
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-center">
+    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="pointer-events-none absolute -top-40 -left-32 h-96 w-96 rounded-full bg-purple-600/20 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-pink-600/15 blur-3xl" />
+
+      <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-center">
         {error ? (
           <>
             <AlertCircle size={22} className="text-red-400 mx-auto mb-3" />
@@ -68,13 +57,15 @@ export default function CheckoutReturnPage() {
           </>
         ) : order?.status === 'approved' ? (
           <>
-            <CheckCircle2 size={22} className="text-emerald-400 mx-auto mb-3" />
-            <p className="text-zinc-200 font-medium mb-1">¡Pago confirmado!</p>
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500">
+              <CheckCircle2 size={22} className="text-white" />
+            </div>
+            <p className="text-zinc-50 font-semibold text-lg mb-1">¡Pago confirmado!</p>
             <p className="text-zinc-500 text-sm mb-6">¿Cómo quieres crear tu evento?</p>
             <div className="flex flex-col gap-3">
               <Link
                 to={`/events/create?orderId=${orderId}`}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors"
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white font-semibold shadow-lg shadow-purple-950/50 transition"
               >
                 <Sparkles size={18} />
                 Crear con IA
@@ -99,7 +90,7 @@ export default function CheckoutReturnPage() {
           </>
         ) : (
           <>
-            <Loader2 size={22} className="text-indigo-400 mx-auto mb-3 animate-spin" />
+            <Loader2 size={22} className="text-purple-400 mx-auto mb-3 animate-spin" />
             <p className="text-zinc-200 font-medium mb-1">Confirmando tu pago...</p>
             <p className="text-zinc-500 text-sm">Esto puede tardar unos segundos.</p>
           </>

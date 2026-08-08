@@ -25,6 +25,12 @@ export const TIER_FEATURES: Record<EventTier, string[]> = {
   ],
 };
 
+export const TIER_BADGE_CLASS: Record<EventTier, string> = {
+  basico: 'bg-zinc-800 text-zinc-400 border-zinc-700',
+  medio: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30',
+  premium: 'bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border-amber-500/40',
+};
+
 // Orden de "incluye todo lo anterior" para gating de funciones por evento.
 const TIER_RANK: Record<EventTier, number> = { basico: 0, medio: 1, premium: 2 };
 

@@ -37,8 +37,8 @@ export default function DashboardLayout() {
           <Menu size={22} />
         </button>
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/10 border border-indigo-500/20">
-            <span className="text-xs font-bold text-indigo-400">E</span>
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500">
+            <span className="text-xs font-extrabold text-white">E</span>
           </div>
           <span className="text-sm font-semibold text-zinc-50">Event AI</span>
         </div>
@@ -62,8 +62,8 @@ export default function DashboardLayout() {
       >
         <div className="p-6 border-b border-zinc-800 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 border border-indigo-500/20">
-              <span className="text-sm font-bold text-indigo-400">E</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 shadow-lg shadow-purple-950/40">
+              <span className="text-sm font-extrabold text-white">E</span>
             </div>
             <h2 className="text-lg font-semibold text-zinc-50">Event AI</h2>
           </div>
@@ -88,7 +88,7 @@ export default function DashboardLayout() {
                 onClick={() => setSidebarOpen(false)}
                 className={`flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${
                   isActive
-                    ? 'bg-indigo-500/10 text-indigo-400 font-medium border border-indigo-500/20'
+                    ? 'bg-gradient-to-r from-indigo-500/15 via-purple-500/15 to-pink-500/10 text-purple-300 font-medium border border-purple-500/30'
                     : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100 border border-transparent'
                 }`}
               >
