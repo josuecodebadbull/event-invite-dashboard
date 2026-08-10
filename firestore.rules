@@ -25,7 +25,7 @@ service cloud.firestore {
       // (comprobado en la subcolección staff) pueden leer el evento.
       allow read: if isOwner(resource.data.ownerId) || isAdmin()
         || exists(/databases/$(database)/documents/events/$(eventId)/staff/$(request.auth.uid));
-      allow update, delete: if isOwner(resource.data.ownerId) || isAdmin();
+      allow update: if isOwner(resource.data.ownerId) || isAdmin();
       // Un evento nunca se crea directamente desde el cliente: primero hay
       // que pagar un plan (ver createPaymentPreference/createPaidEvent en
       // functions/src/index.ts), que valida la orden y crea el documento vía
@@ -33,6 +33,11 @@ service cloud.firestore {
       // evento gratis, o con un tier distinto al que pagó, escribiendo
       // directo a Firestore.
       allow create: if isAdmin();
+      // Tampoco se borra directo desde el cliente: Firestore no borra
+      // subcolecciones (invitados, mesas, staff, fotos) ni archivos de
+      // Storage al borrar el documento padre, así que solo deleteEvent
+      // (Admin SDK) puede hacerlo, para no dejar datos huérfanos.
+      allow delete: if isAdmin();
 
       match /guests/{guestId} {
         allow read, update, delete: if isOwner(resource.data.ownerId) || isAdmin();

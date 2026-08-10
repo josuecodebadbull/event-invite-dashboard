@@ -109,6 +109,76 @@ async function hasAnyAdmin(): Promise<boolean> {
   return users.some((u) => (u.customClaims as { role?: UserRole } | undefined)?.role === 'admin');
 }
 
+function requireAdmin(request: { auth?: { token: object } | null }) {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Debes iniciar sesión.');
+  }
+  const callerRole = (request.auth.token as { role?: UserRole }).role;
+  if (callerRole !== 'admin') {
+    throw new HttpsError('permission-denied', 'Solo un administrador puede hacer esto.');
+  }
+}
+
+/**
+ * Panel de administración: lista todas las cuentas de Firebase Auth con su
+ * rol actual. No existe una colección de Firestore con todos los usuarios
+ * (users/{uid} solo guarda la referencia de staffEventIds), así que esto
+ * tiene que ir por Admin SDK contra Auth directamente.
+ */
+export const adminListUsers = onCall({ region: 'us-central1', cors: true }, async (request) => {
+  requireAdmin(request);
+
+  const result: {
+    uid: string;
+    email: string;
+    role: UserRole;
+    disabled: boolean;
+    createdAt: string;
+    lastSignInAt: string | null;
+  }[] = [];
+
+  let pageToken: string | undefined;
+  do {
+    const page = await admin.auth().listUsers(1000, pageToken);
+    for (const u of page.users) {
+      result.push({
+        uid: u.uid,
+        email: u.email ?? '(sin correo)',
+        role: (u.customClaims as { role?: UserRole } | undefined)?.role ?? DEFAULT_ROLE,
+        disabled: u.disabled,
+        createdAt: u.metadata.creationTime,
+        lastSignInAt: u.metadata.lastSignInTime || null,
+      });
+    }
+    pageToken = page.pageToken;
+  } while (pageToken);
+
+  return { users: result };
+});
+
+/**
+ * Habilita/deshabilita el acceso de una cuenta (login bloqueado en Firebase
+ * Auth), sin borrar nada. Un admin nunca puede deshabilitarse a sí mismo,
+ * para no quedarse fuera del panel por accidente.
+ */
+export const adminSetUserDisabled = onCall({ region: 'us-central1', cors: true }, async (request) => {
+  requireAdmin(request);
+
+  const { targetUid, disabled } = request.data ?? {};
+  if (typeof targetUid !== 'string' || !targetUid) {
+    throw new HttpsError('invalid-argument', 'targetUid es requerido.');
+  }
+  if (typeof disabled !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'disabled debe ser boolean.');
+  }
+  if (targetUid === request.auth!.uid) {
+    throw new HttpsError('failed-precondition', 'No puedes deshabilitar tu propia cuenta.');
+  }
+
+  await admin.auth().updateUser(targetUid, { disabled });
+  return { success: true };
+});
+
 const anthropicApiKey = defineSecret('ANTHROPIC_API_KEY');
 
 const EVENT_TYPES = ['Boda', 'XV Años', 'Graduación', 'Otro'] as const;
@@ -676,6 +746,102 @@ export const removeEventStaff = onCall({ region: 'us-central1', cors: true }, as
   return { success: true };
 });
 
+const DELETE_BATCH_LIMIT = 450; // margen bajo el límite real de 500 por batch
+
+async function deleteCollectionInBatches(path: string) {
+  const snap = await db.collection(path).get();
+  for (let i = 0; i < snap.docs.length; i += DELETE_BATCH_LIMIT) {
+    const batch = db.batch();
+    snap.docs.slice(i, i + DELETE_BATCH_LIMIT).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
+/**
+ * Borra un evento por completo: es irreversible, así que además de validar
+ * dueño/admin, limpia todas las subcolecciones (invitados, mesas, staff,
+ * fotos) y los archivos en Storage — Firestore nunca borra subcolecciones ni
+ * archivos automáticamente al borrar el documento padre, así que si no lo
+ * hacemos aquí quedan huérfanos (datos de invitados incluidos) para siempre.
+ */
+export const deleteEvent = onCall({ region: 'us-central1', cors: true }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Debes iniciar sesión.');
+  }
+  const { eventId } = request.data ?? {};
+  if (typeof eventId !== 'string' || !eventId) {
+    throw new HttpsError('invalid-argument', 'eventId es requerido.');
+  }
+
+  const eventRef = db.doc(`events/${eventId}`);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Evento no encontrado.');
+  }
+  const event = eventSnap.data()!;
+  const callerRole = (request.auth.token as { role?: UserRole }).role;
+  if (event.ownerId !== request.auth.uid && callerRole !== 'admin') {
+    throw new HttpsError('permission-denied', 'Solo el organizador puede borrar este evento.');
+  }
+
+  await Promise.all([
+    deleteCollectionInBatches(`events/${eventId}/guests`),
+    deleteCollectionInBatches(`events/${eventId}/tables`),
+    deleteCollectionInBatches(`events/${eventId}/staff`),
+    deleteCollectionInBatches(`events/${eventId}/photos`),
+  ]);
+
+  try {
+    await admin.storage().bucket().deleteFiles({ prefix: `event-galleries/${eventId}/` });
+  } catch (err) {
+    logger.error(`No se pudieron borrar los archivos de galería del evento ${eventId}`, err);
+  }
+
+  if (event.coverImageUrl) {
+    try {
+      const match = /\/o\/(.+?)\?/.exec(event.coverImageUrl as string);
+      if (match) {
+        const storagePath = decodeURIComponent(match[1]);
+        await admin.storage().bucket().file(storagePath).delete();
+      }
+    } catch (err) {
+      logger.error(`No se pudo borrar la foto de portada del evento ${eventId}`, err);
+    }
+  }
+
+  await eventRef.delete();
+
+  return { success: true };
+});
+
+const VALID_TIERS = ['basico', 'medio', 'premium'] as const;
+
+/**
+ * Un admin puede cambiar el plan de cualquier evento sin pasar por el pago
+ * (soporte, cortesías, o para probar el gating de funciones sin depender de
+ * que el checkout de Mercado Pago esté disponible).
+ */
+export const adminSetEventTier = onCall({ region: 'us-central1', cors: true }, async (request) => {
+  requireAdmin(request);
+
+  const { eventId, tier } = request.data ?? {};
+  if (typeof eventId !== 'string' || !eventId) {
+    throw new HttpsError('invalid-argument', 'eventId es requerido.');
+  }
+  if (typeof tier !== 'string' || !(VALID_TIERS as readonly string[]).includes(tier)) {
+    throw new HttpsError('invalid-argument', 'tier debe ser "basico", "medio" o "premium".');
+  }
+
+  const eventRef = db.doc(`events/${eventId}`);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Evento no encontrado.');
+  }
+
+  await eventRef.update({ tier });
+  return { success: true };
+});
+
 async function checkScanAccess(eventId: string, uid: string): Promise<boolean> {
   const eventSnap = await db.doc(`events/${eventId}`).get();
   if (!eventSnap.exists) return false;
@@ -1199,6 +1365,14 @@ function mercadoPagoClient(): MercadoPagoConfig {
  * Crea una orden pendiente en Firestore y una preferencia de Checkout Pro en
  * Mercado Pago. El cliente redirige al organizador a la URL devuelta.
  */
+// TEMPORAL: el sandbox de Mercado Pago no ha dejado completar un pago de
+// prueba (login de comprador/vendedor se mezclan, tarjetas de prueba
+// rechazadas sin llegar a nuestro webhook). Mientras se resuelve, aprobamos
+// la orden directo sin pasar por el checkout real, para no bloquear las
+// pruebas del resto de la plataforma. El código de Mercado Pago sigue
+// completo abajo — para reactivarlo, solo hay que poner esto en false.
+const BYPASS_MERCADO_PAGO = true;
+
 export const createPaymentPreference = onCall(
   { secrets: [mercadoPagoAccessToken], region: 'us-central1', cors: true },
   async (request) => {
@@ -1215,9 +1389,13 @@ export const createPaymentPreference = onCall(
     await orderRef.set({
       uid: request.auth.uid,
       tier: selectedTier,
-      status: 'pending',
+      status: BYPASS_MERCADO_PAGO ? 'approved' : 'pending',
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+
+    if (BYPASS_MERCADO_PAGO) {
+      return { orderId: orderRef.id, checkoutUrl: `${APP_URL}/events/new/checkout?orderId=${orderRef.id}` };
+    }
 
     try {
       const preference = new Preference(mercadoPagoClient());

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, CalendarDays, Pencil, PartyPopper, Loader2, AlertCircle, Trash2 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import EventFormModal from '../components/EventFormModal';
@@ -13,6 +13,8 @@ const callCreatePaidEvent = httpsCallable<
   { orderId: string; title: string; date: string; type: EventType },
   { eventId: string; tier: EventDoc['tier'] }
 >(functions, 'createPaidEvent');
+
+const callDeleteEvent = httpsCallable<{ eventId: string }, { success: boolean }>(functions, 'deleteEvent');
 
 async function fetchOwnedEvents(uid: string): Promise<EventDoc[]> {
   // Query estricta: solo los eventos cuyo ownerId sea el del usuario logueado.
@@ -38,6 +40,8 @@ export default function Events() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const [deletingId, setDeletingId] = useState('');
 
   useEffect(() => {
     if (!user) return;
@@ -94,6 +98,26 @@ export default function Events() {
       setFormError('No se pudo crear el evento. Intenta de nuevo.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteEvent(event: EventDoc) {
+    if (!user) return;
+    const confirmed = window.confirm(
+      `¿Eliminar "${event.title}"? Esto borra el evento, sus invitados, mesas, personal y galería de forma permanente. No se puede deshacer.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(event.id);
+    setLoadError('');
+    try {
+      await callDeleteEvent({ eventId: event.id });
+      setEvents((prev) => prev.filter((e) => e.id !== event.id));
+    } catch (err) {
+      console.error('Error al borrar evento:', err);
+      setLoadError('No se pudo borrar el evento. Intenta de nuevo.');
+    } finally {
+      setDeletingId('');
     }
   }
 
@@ -164,13 +188,27 @@ export default function Events() {
                 Plan {TIER_LABELS[event.tier ?? 'basico']}
               </span>
 
-              <Link
-                to={`/events/${event.id}/guests`}
-                className="mt-2 flex items-center justify-center gap-2 text-sm text-indigo-400 hover:text-indigo-300 border border-zinc-800 hover:border-indigo-500/30 rounded-md py-2 transition-colors"
-              >
-                <Pencil size={16} />
-                Gestionar
-              </Link>
+              <div className="mt-2 flex items-center gap-2">
+                <Link
+                  to={`/events/${event.id}/guests`}
+                  className="flex-1 flex items-center justify-center gap-2 text-sm text-indigo-400 hover:text-indigo-300 border border-zinc-800 hover:border-indigo-500/30 rounded-md py-2 transition-colors"
+                >
+                  <Pencil size={16} />
+                  Gestionar
+                </Link>
+                <button
+                  onClick={() => handleDeleteEvent(event)}
+                  disabled={deletingId === event.id}
+                  aria-label={`Eliminar ${event.title}`}
+                  className="flex items-center justify-center h-9 w-9 shrink-0 text-zinc-500 hover:text-red-400 border border-zinc-800 hover:border-red-500/30 rounded-md transition-colors disabled:opacity-60"
+                >
+                  {deletingId === event.id ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={16} />
+                  )}
+                </button>
+              </div>
             </div>
           ))}
         </div>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { CalendarDays, Clock, MapPin, Shirt, Gift, ExternalLink } from 'lucide-react';
@@ -45,13 +45,22 @@ function Reveal({ children, delay = 0, animationStyle }: { children: ReactNode; 
   const params = ANIMATION_PARAMS[animationStyle];
   return (
     <motion.div
-      initial={{ opacity: 0, y: params.y }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: params.y, scale: 0.95 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
       viewport={{ once: true, margin: '-40px' }}
       transition={
         params.type === 'spring'
-          ? { type: 'spring', stiffness: params.stiffness, damping: params.damping, delay }
-          : { duration: params.duration, ease: 'easeOut', delay }
+          ? {
+              type: 'spring' as const,
+              stiffness: params.stiffness || 100,
+              damping: params.damping || 10,
+              delay,
+            }
+          : {
+              duration: params.duration,
+              ease: [0.25, 0.46, 0.45, 0.94],
+              delay,
+            }
       }
     >
       {children}
@@ -82,8 +91,11 @@ export default function PremiumInviteCard({ design, event, guestName, children }
   const hasCover = Boolean(event.coverImageUrl);
   const treatment = design.backgroundTreatment;
 
+  const cardRef = useRef<HTMLDivElement>(null);
+
   return (
     <div
+      ref={cardRef}
       className="relative w-full overflow-hidden rounded-2xl border shadow-2xl shadow-black/40"
       style={{
         backgroundColor: background,
@@ -92,16 +104,29 @@ export default function PremiumInviteCard({ design, event, guestName, children }
         fontFamily: `'${bodyFont}', sans-serif`,
       }}
     >
-      {/* Fondo */}
+      {/* Fondo con efectos */}
       <div className="absolute inset-0 -z-10 overflow-hidden">
         {treatment === 'gradiente-abstracto' && (
-          <div
-            className="absolute inset-0 animate-[premiumGradient_16s_ease_infinite]"
-            style={{
-              backgroundImage: `linear-gradient(120deg, ${background}, ${primary}33, ${background})`,
-              backgroundSize: '200% 200%',
-            }}
-          />
+          <>
+            <div
+              className="absolute inset-0 animate-[premiumGradient_16s_ease_infinite]"
+              style={{
+                backgroundImage: `linear-gradient(120deg, ${background}, ${primary}33, ${background})`,
+                backgroundSize: '200% 200%',
+              }}
+            />
+            <motion.div
+              className="absolute inset-0 pointer-events-none"
+              animate={{
+                background: [
+                  `radial-gradient(circle at 0% 0%, ${primary}20 0%, transparent 50%)`,
+                  `radial-gradient(circle at 100% 100%, ${primary}20 0%, transparent 50%)`,
+                  `radial-gradient(circle at 0% 0%, ${primary}20 0%, transparent 50%)`,
+                ],
+              }}
+              transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          </>
         )}
         {hasCover && (treatment === 'overlay-foto' || treatment === 'kenburns-foto') && (
           <>

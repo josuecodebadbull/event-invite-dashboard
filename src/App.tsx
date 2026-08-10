@@ -19,6 +19,7 @@ import CheckoutReturnPage from './pages/CheckoutReturnPage';
 import ScanPage from './pages/ScanPage';
 import GalleryPage from './pages/GalleryPage';
 import GalleryKioskPage from './pages/GalleryKioskPage';
+import AdminUsersPage from './pages/AdminUsersPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 // "/" muestra un panel distinto según el rol: quien tiene rol "staff" nunca
@@ -120,6 +121,10 @@ function App() {
                   </OrganizerOnlyRoute>
                 }
               />
+              {/* AdminUsersPage decide su propio contenido según el rol: si
+                  todavía no hay ningún admin, ofrece un botón para que la
+                  cuenta actual se convierta en el primero. */}
+              <Route path="/admin/users" element={<AdminUsersPage />} />
             </Route>
           </Route>
         </Routes>

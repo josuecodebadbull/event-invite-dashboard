@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   collection,
@@ -31,8 +31,10 @@ import {
   Wand2,
   Pencil,
   Lock,
+  MoreHorizontal,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import GuestFormModal from '../components/GuestFormModal';
 import GuestImportModal from '../components/GuestImportModal';
@@ -56,24 +58,117 @@ const STATUS_BADGE_CLASS: Record<RsvpStatus, string> = {
 
 const FIRESTORE_BATCH_LIMIT = 450; // margen bajo el límite real de 500 por batch
 
-function LockedAction({ label, requiredLabel }: { label: string; requiredLabel: string }) {
+const callAdminSetEventTier = httpsCallable<{ eventId: string; tier: EventTier }, { success: boolean }>(
+  functions,
+  'adminSetEventTier'
+);
+
+interface MoreMenuAction {
+  key: string;
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  locked: boolean;
+  requiredLabel?: string;
+  to?: string;
+  onClick?: () => void;
+  premium?: boolean;
+}
+
+// Agrupa las acciones secundarias (todo lo que no es "agregar/importar
+// invitados") en un menú desplegable: con 6+ botones sueltos, el encabezado
+// se sentía amontonado, sobre todo en escritorio.
+function MoreActionsMenu({ actions }: { actions: MoreMenuAction[] }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
   return (
-    <span
-      title={`Disponible en el plan ${requiredLabel} o superior`}
-      className="flex items-center gap-2 border border-zinc-800 text-zinc-600 px-3 sm:px-4 py-2 rounded-md font-medium cursor-not-allowed"
-    >
-      <Lock size={16} />
-      <span className="hidden sm:inline">{label}</span>
-    </span>
+    <div className="relative" ref={menuRef}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
+      >
+        <MoreHorizontal size={18} />
+        <span className="hidden sm:inline">Más</span>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl shadow-black/40 py-1.5 z-20"
+        >
+          {actions.map((action) => {
+            const Icon = action.icon;
+            if (action.locked) {
+              return (
+                <div
+                  key={action.key}
+                  title={`Disponible en el plan ${action.requiredLabel} o superior`}
+                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-600 cursor-not-allowed"
+                >
+                  <Lock size={16} />
+                  {action.label}
+                </div>
+              );
+            }
+            const itemClass = `flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
+              action.premium ? 'text-amber-300 hover:bg-amber-500/10' : 'text-zinc-200 hover:bg-zinc-800'
+            }`;
+            if (action.to) {
+              return (
+                <Link key={action.key} to={action.to} role="menuitem" className={itemClass} onClick={() => setOpen(false)}>
+                  <Icon size={16} />
+                  {action.label}
+                </Link>
+              );
+            }
+            return (
+              <button
+                key={action.key}
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  action.onClick?.();
+                }}
+                className={`w-full text-left ${itemClass}`}
+              >
+                <Icon size={16} />
+                {action.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
 export default function GuestsPage() {
   const { eventId } = useParams<{ eventId: string }>();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
 
   const [eventTitle, setEventTitle] = useState('');
   const [eventTier, setEventTier] = useState<EventTier | undefined>(undefined);
+  const [tierChanging, setTierChanging] = useState(false);
   const [guests, setGuests] = useState<GuestDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -243,6 +338,20 @@ export default function GuestsPage() {
     }
   }
 
+  async function handleTierChange(tier: EventTier) {
+    if (!eventId || tier === eventTier) return;
+    setTierChanging(true);
+    try {
+      await callAdminSetEventTier({ eventId, tier });
+      setEventTier(tier);
+    } catch (err) {
+      console.error('Error al cambiar el plan del evento:', err);
+      setLoadError('No se pudo cambiar el plan. Intenta de nuevo.');
+    } finally {
+      setTierChanging(false);
+    }
+  }
+
   return (
     <div>
       <Link to="/" className="inline-flex items-center gap-2 text-sm text-zinc-500 hover:text-zinc-300 mb-4 transition-colors">
@@ -254,49 +363,37 @@ export default function GuestsPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-zinc-50">{eventTitle || 'Invitados'}</h1>
-            {eventTier && (
-              <span
-                className={`text-xs font-medium px-2 py-1 rounded-full border ${TIER_BADGE_CLASS[eventTier]}`}
+            {role === 'admin' ? (
+              <select
+                value={eventTier ?? 'basico'}
+                disabled={tierChanging}
+                onChange={(e) => handleTierChange(e.target.value as EventTier)}
+                title="Solo tú (admin) puedes cambiar el plan directamente, sin pasar por el pago"
+                className={`text-xs font-medium pl-2 pr-1 py-1 rounded-full border bg-transparent disabled:opacity-60 ${TIER_BADGE_CLASS[eventTier ?? 'basico']}`}
               >
-                Plan {TIER_LABELS[eventTier]}
-              </span>
+                <option value="basico" className="bg-zinc-900 text-zinc-100">
+                  Plan Básico
+                </option>
+                <option value="medio" className="bg-zinc-900 text-zinc-100">
+                  Plan Medio
+                </option>
+                <option value="premium" className="bg-zinc-900 text-zinc-100">
+                  Plan Premium
+                </option>
+              </select>
+            ) : (
+              eventTier && (
+                <span
+                  className={`text-xs font-medium px-2 py-1 rounded-full border ${TIER_BADGE_CLASS[eventTier]}`}
+                >
+                  Plan {TIER_LABELS[eventTier]}
+                </span>
+              )
             )}
           </div>
           <p className="text-zinc-500 text-sm">Gestión de invitados</p>
         </div>
-        <div className="flex flex-wrap gap-3">
-          {tierAtLeast(eventTier, 'medio') ? (
-            <button
-              onClick={() => setIsAskModalOpen(true)}
-              aria-label="Preguntar a la IA"
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-            >
-              <Sparkles size={18} />
-              <span className="hidden sm:inline">Preguntar a la IA</span>
-            </button>
-          ) : (
-            <LockedAction label="Preguntar a la IA" requiredLabel={TIER_LABELS.medio} />
-          )}
-          {tierAtLeast(eventTier, 'medio') ? (
-            <Link
-              to={`/events/${eventId}/edit`}
-              aria-label="Editar con IA"
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-indigo-500/30 text-indigo-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-            >
-              <Pencil size={18} />
-              <span className="hidden sm:inline">Editar con IA</span>
-            </Link>
-          ) : (
-            <LockedAction label="Editar con IA" requiredLabel={TIER_LABELS.medio} />
-          )}
-          <button
-            onClick={() => setIsStaffModalOpen(true)}
-            aria-label="Personal"
-            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-          >
-            <UsersRound size={18} />
-            <span className="hidden sm:inline">Personal</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             to={`/events/${eventId}/scan`}
             aria-label="Escanear"
@@ -305,53 +402,70 @@ export default function GuestsPage() {
             <ScanLine size={18} />
             <span className="hidden sm:inline">Escanear</span>
           </Link>
-          {tierAtLeast(eventTier, 'medio') ? (
-            <Link
-              to={`/events/${eventId}/gallery`}
-              aria-label="Galería"
-              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-            >
-              <Camera size={18} />
-              <span className="hidden sm:inline">Galería</span>
-            </Link>
-          ) : (
-            <LockedAction label="Galería" requiredLabel={TIER_LABELS.medio} />
-          )}
-          {tierAtLeast(eventTier, 'medio') ? (
-            <Link
-              to={`/events/${eventId}/tables`}
-              aria-label="Mesas"
-              className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-            >
-              <LayoutGrid size={18} />
-              <span className="hidden sm:inline">Mesas</span>
-            </Link>
-          ) : (
-            <LockedAction label="Mesas" requiredLabel={TIER_LABELS.medio} />
-          )}
-          {tierAtLeast(eventTier, 'premium') ? (
-            <Link
-              to={`/events/${eventId}/design`}
-              aria-label="Diseño Premium (IA)"
-              className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-            >
-              <Wand2 size={18} />
-              <span className="hidden sm:inline">Diseño Premium (IA)</span>
-            </Link>
-          ) : (
-            <LockedAction label="Diseño Premium (IA)" requiredLabel={TIER_LABELS.premium} />
-          )}
-          <button
-            onClick={() => {
-              setImportError('');
-              setIsImportModalOpen(true);
-            }}
-            aria-label="Importar CSV"
-            className="flex items-center gap-2 border border-zinc-700 text-zinc-300 hover:bg-zinc-800 px-3 sm:px-4 py-2 rounded-md transition-colors font-medium"
-          >
-            <Upload size={18} />
-            <span className="hidden sm:inline">Importar CSV</span>
-          </button>
+
+          <MoreActionsMenu
+            actions={[
+              {
+                key: 'ask',
+                label: 'Preguntar a la IA',
+                icon: Sparkles,
+                locked: !tierAtLeast(eventTier, 'medio'),
+                requiredLabel: TIER_LABELS.medio,
+                onClick: () => setIsAskModalOpen(true),
+              },
+              {
+                key: 'edit',
+                label: 'Editar con IA',
+                icon: Pencil,
+                locked: !tierAtLeast(eventTier, 'medio'),
+                requiredLabel: TIER_LABELS.medio,
+                to: `/events/${eventId}/edit`,
+              },
+              {
+                key: 'design',
+                label: 'Diseño Premium (IA)',
+                icon: Wand2,
+                locked: !tierAtLeast(eventTier, 'premium'),
+                requiredLabel: TIER_LABELS.premium,
+                to: `/events/${eventId}/design`,
+                premium: true,
+              },
+              {
+                key: 'tables',
+                label: 'Mesas',
+                icon: LayoutGrid,
+                locked: !tierAtLeast(eventTier, 'medio'),
+                requiredLabel: TIER_LABELS.medio,
+                to: `/events/${eventId}/tables`,
+              },
+              {
+                key: 'gallery',
+                label: 'Galería',
+                icon: Camera,
+                locked: !tierAtLeast(eventTier, 'medio'),
+                requiredLabel: TIER_LABELS.medio,
+                to: `/events/${eventId}/gallery`,
+              },
+              {
+                key: 'staff',
+                label: 'Personal',
+                icon: UsersRound,
+                locked: false,
+                onClick: () => setIsStaffModalOpen(true),
+              },
+              {
+                key: 'import',
+                label: 'Importar CSV',
+                icon: Upload,
+                locked: false,
+                onClick: () => {
+                  setImportError('');
+                  setIsImportModalOpen(true);
+                },
+              },
+            ]}
+          />
+
           <button
             onClick={() => {
               setAddError('');

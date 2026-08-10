@@ -3,23 +3,16 @@ import { useParams, Link } from 'react-router-dom';
 import { httpsCallable } from 'firebase/functions';
 import QRCode from 'qrcode';
 import {
-  CalendarDays,
   CheckCircle2,
   XCircle,
   Loader2,
   AlertCircle,
-  PartyPopper,
-  Clock,
-  MapPin,
-  Shirt,
-  Gift,
-  ExternalLink,
   Camera,
 } from 'lucide-react';
 import { functions } from '../firebase';
 import { inviteUrl } from '../utils/inviteCode';
-import { mapsEmbedUrl, mapsSearchUrl } from '../utils/maps';
 import PremiumInviteCard from '../components/PremiumInviteCard';
+import BasicInviteCard from '../components/BasicInviteCard';
 import { tierAtLeast, type EventTier } from '../types/tier';
 import type { EventType } from '../types/event';
 import type { PremiumDesign } from '../types/design';
@@ -121,8 +114,8 @@ export default function InvitePage() {
   if (loading || loadError || !data) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4 relative overflow-hidden">
-        <div className="pointer-events-none absolute -top-40 -left-40 h-96 w-96 rounded-full bg-indigo-600/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -top-40 -left-40 h-96 w-96 rounded-full bg-purple-600/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-pink-600/10 blur-3xl" />
         <div className="relative w-full max-w-md bg-zinc-900/80 backdrop-blur-xl rounded-2xl shadow-2xl shadow-black/40 border border-zinc-800 overflow-hidden p-6 sm:p-8">
           {loading ? (
             <div className="flex items-center justify-center py-12 text-zinc-500">
@@ -204,7 +197,7 @@ export default function InvitePage() {
             <button
               onClick={() => handleRespond('confirmed')}
               disabled={submitting !== null}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors font-medium shadow-sm shadow-indigo-950/50 disabled:opacity-60"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white transition font-semibold shadow-lg shadow-purple-950/50 disabled:opacity-60"
             >
               <CheckCircle2 size={18} />
               {submitting === 'confirmed' ? 'Enviando...' : 'Sí, asistiré'}
@@ -218,7 +211,7 @@ export default function InvitePage() {
   if (data.event.premiumDesign?.ready) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-2xl">
           <PremiumInviteCard design={data.event.premiumDesign} event={data.event} guestName={data.guest.fullName}>
             {rsvpSection}
           </PremiumInviteCard>
@@ -228,86 +221,23 @@ export default function InvitePage() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="pointer-events-none absolute -top-40 -left-40 h-96 w-96 rounded-full bg-indigo-600/20 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
-
-      <div className="relative w-full max-w-md bg-zinc-900/80 backdrop-blur-xl rounded-2xl shadow-2xl shadow-black/40 border border-zinc-800 overflow-hidden">
-        {data.event.coverImageUrl && (
-          <img src={data.event.coverImageUrl} alt="" className="w-full h-40 object-cover" />
-        )}
-        <div className="p-6 sm:p-8">
-          <div className="text-center mb-6">
-            {!data.event.coverImageUrl && (
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-500/10 border border-indigo-500/20">
-                <PartyPopper size={22} className="text-indigo-400" />
-              </div>
-            )}
-            <h1 className="text-2xl font-semibold text-zinc-50 mb-1">{data.event.title}</h1>
-            <div className="flex items-center justify-center gap-2 text-sm text-zinc-400">
-              <CalendarDays size={16} />
-              {formatDate(data.event.date)}
-              <span className="text-zinc-700">·</span>
-              {data.event.type}
-            </div>
-            {data.event.welcomeMessage && (
-              <p className="mt-4 text-sm text-zinc-300 italic">"{data.event.welcomeMessage}"</p>
-            )}
-          </div>
-
-          {(data.event.time || data.event.venueName || data.event.address) && (
-            <div className="mb-6 space-y-3 bg-zinc-800/30 border border-zinc-800 rounded-lg p-4">
-              {data.event.time && (
-                <div className="flex items-center gap-2 text-sm text-zinc-300">
-                  <Clock size={16} className="text-indigo-400 shrink-0" />
-                  {data.event.time}
-                </div>
-              )}
-              {(data.event.venueName || data.event.address) && (
-                <div className="flex items-start gap-2 text-sm text-zinc-300">
-                  <MapPin size={16} className="text-indigo-400 shrink-0 mt-0.5" />
-                  <div>
-                    {data.event.venueName && <p className="font-medium text-zinc-100">{data.event.venueName}</p>}
-                    {data.event.address && <p className="text-zinc-400">{data.event.address}</p>}
-                  </div>
-                </div>
-              )}
-              {data.event.address && (
-                <div className="space-y-2">
-                  <iframe
-                    title="Ubicación del evento"
-                    src={mapsEmbedUrl(data.event.address)}
-                    className="w-full h-40 rounded-lg border-0"
-                    loading="lazy"
-                  />
-                  <a
-                    href={mapsSearchUrl(data.event.address)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300"
-                  >
-                    <ExternalLink size={13} />
-                    Abrir en Google Maps
-                  </a>
-                </div>
-              )}
-              {data.event.dressCode && (
-                <div className="flex items-center gap-2 text-sm text-zinc-300">
-                  <Shirt size={16} className="text-indigo-400 shrink-0" />
-                  {data.event.dressCode}
-                </div>
-              )}
-              {data.event.giftRegistry && (
-                <div className="flex items-center gap-2 text-sm text-zinc-300">
-                  <Gift size={16} className="text-indigo-400 shrink-0" />
-                  {data.event.giftRegistry}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="text-zinc-300">{rsvpSection}</div>
-        </div>
+    <div className="min-h-screen bg-gradient-to-br from-white via-zinc-50 to-zinc-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl">
+        <BasicInviteCard
+          title={data.event.title}
+          date={data.event.date}
+          type={data.event.type}
+          time={data.event.time}
+          venueName={data.event.venueName}
+          address={data.event.address}
+          dressCode={data.event.dressCode}
+          giftRegistry={data.event.giftRegistry}
+          welcomeMessage={data.event.welcomeMessage}
+          coverImageUrl={data.event.coverImageUrl}
+          guestName={data.guest.fullName}
+        >
+          <div className="text-zinc-700">{rsvpSection}</div>
+        </BasicInviteCard>
       </div>
     </div>
   );
@@ -356,10 +286,3 @@ function ConfirmationSummary({ status, dietaryNotes, qrDataUrl, onEdit }: Confir
   );
 }
 
-function formatDate(isoDate: string): string {
-  if (!isoDate) return 'Sin fecha';
-  const [year, month, day] = isoDate.split('-').map(Number);
-  if (!year || !month || !day) return isoDate;
-  const date = new Date(year, month - 1, day);
-  return date.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
-}

@@ -1,19 +1,24 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, LogOut, Menu, X } from 'lucide-react';
+import { CalendarDays, LogOut, Menu, X, ShieldCheck } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase'; // Asegúrate de que la ruta sea correcta
+import { useAuth } from '../context/AuthContext';
 
 export default function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { role } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Invitados, Mesas, Plantillas y Configuración todavía no tienen una vista
   // "global" (siempre son por evento o no existen aún), así que por ahora el
   // único destino del menú lateral es la lista de eventos. Desde ahí, cada
   // tarjeta de evento tiene su propio acceso a Invitados/Mesas.
-  const menuItems = [{ name: 'Mis Eventos', path: '/', icon: CalendarDays }];
+  const menuItems = [
+    { name: 'Mis Eventos', path: '/', icon: CalendarDays },
+    ...(role === 'admin' ? [{ name: 'Administración', path: '/admin/users', icon: ShieldCheck }] : []),
+  ];
 
   const handleLogout = async () => {
     try {

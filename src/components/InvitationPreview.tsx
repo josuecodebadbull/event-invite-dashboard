@@ -79,7 +79,7 @@ export default function InvitationPreview({
         </div>
         <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
           <div
-            className="h-full bg-indigo-500 transition-all duration-500 ease-out"
+            className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 transition-all duration-500 ease-out"
             style={{ width: `${(filledCount / FIELD_COUNT) * 100}%` }}
           />
         </div>
@@ -192,7 +192,7 @@ export default function InvitationPreview({
               type="button"
               onClick={onConfirm}
               disabled={!ready || busy}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors font-medium shadow-sm shadow-indigo-950/50 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white transition font-semibold shadow-lg shadow-purple-950/50 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {busy ? (
                 <>

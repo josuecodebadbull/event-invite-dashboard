@@ -251,8 +251,8 @@ export default function EditEventChatPage() {
         >
           <ArrowLeft size={20} />
         </Link>
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 border border-indigo-500/20 shrink-0">
-          <Pencil size={16} className="text-indigo-400" />
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 shadow-lg shadow-purple-950/40 shrink-0">
+          <Pencil size={16} className="text-white" />
         </div>
         <div className="min-w-0">
           <h1 className="text-sm font-semibold text-zinc-50">Editar evento con IA</h1>
@@ -278,7 +278,7 @@ export default function EditEventChatPage() {
                 <div
                   className={`max-w-lg rounded-lg px-4 py-2.5 text-sm ${
                     msg.role === 'user'
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white'
                       : 'bg-zinc-800/60 text-zinc-200 border border-zinc-800'
                   }`}
                 >
@@ -319,7 +319,7 @@ export default function EditEventChatPage() {
               type="submit"
               disabled={sending || !input.trim() || loadingEvent}
               aria-label="Enviar"
-              className="flex items-center justify-center h-10 w-10 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
+              className="flex items-center justify-center h-10 w-10 rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:brightness-110 text-white transition disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
             >
               <Send size={16} />
             </button>
